@@ -84,6 +84,32 @@ static int path_id(const char *path, const char *prefix) {
     return atoi(p);
 }
 
+typedef struct {
+    int fd;
+    int artifact_id;
+} artifact_ctx_t;
+
+static int artifact_begin_headers(void *ctx, const char *name, size_t total) {
+    artifact_ctx_t *s = (artifact_ctx_t *)ctx;
+    int fd = s->fd;
+    int artifact_id = s->artifact_id;
+    char safe_name[COUCH_MAX_NAME];
+    size_t k = 0;
+    for(const char *p = name; *p && k + 1 < sizeof(safe_name); p++) {
+        char c = *p;
+        if(c == '"' || c == '\\' || c == '/' || c == '\n' || c == '\r') continue;
+        safe_name[k++] = c;
+    }
+    safe_name[k] = '\0';
+    if(!safe_name[0]) snprintf(safe_name, sizeof(safe_name), "artifact-%d", artifact_id);
+    return couch_http_begin_disposition(fd, 200, "application/octet-stream", safe_name, total);
+}
+
+static void artifact_stream_cb(void *ctx, const void *data, size_t len) {
+    artifact_ctx_t *s = (artifact_ctx_t *)ctx;
+    if(len) couch_http_send_chunk(s->fd, data, len);
+}
+
 static const char *query_value(const char *path, const char *key, char *out, size_t cap) {
     const char *q = strchr(path, '?');
 
@@ -272,6 +298,9 @@ static void *client_thread(void *arg) {
             } else {
                 couch_http_send_json(fd, 404, "{\"error\":\"job not found\"}");
             }
+        } else if(id > 0 && !strcmp(req.method, "POST") && strstr(req.path, "/cancel")) {
+            couch_db_fail_job(id, "cancelled");
+            couch_http_send_json(fd, 200, "{\"status\":\"cancelled\"}");
         } else if(id > 0 && !strcmp(req.method, "GET") && strstr(req.path, "/artifacts")) {
             char *slash = strstr(req.path, "/artifacts");
 
@@ -382,15 +411,13 @@ static void *client_thread(void *arg) {
             if(artifact_id <= 0 || job_id <= 0) {
                 couch_http_send_json(fd, 400, "{\"error\":\"artifact and job are required\"}");
             } else {
+                artifact_ctx_t stream_ctx = {fd, artifact_id};
+
                 char *name = NULL;
-                void *data = NULL;
-                size_t len = 0;
+                size_t total = 0;
 
-                if(couch_db_get_artifact(job_id, artifact_id, &name, &data, &len) == 0) {
-                    couch_http_send(fd, 200, "application/octet-stream", data, len);
-
+                if(couch_db_stream_artifact(job_id, artifact_id, &name, &total, artifact_begin_headers, artifact_stream_cb, &stream_ctx) == 0) {
                     free(name);
-                    free(data);
                 } else {
                     couch_http_send_json(fd, 404, "{\"error\":\"artifact not found\"}");
                 }

@@ -714,3 +714,77 @@ int couch_db_get_artifact(int job_id, int artifact_id, char **name, void **data,
 
     return 0;
 }
+
+int couch_db_stream_artifact(int job_id, int artifact_id, char **name, size_t *total,
+                             int (*begin_headers)(void *ctx, const char *name, size_t total),
+                             void (*cb)(void *ctx, const void *data, size_t len),
+                             void *ctx) {
+    pthread_mutex_lock(&lock);
+
+    sqlite3_stmt *st = NULL;
+
+    if(sqlite3_prepare_v2(db, "SELECT name,size FROM artifacts WHERE id=? AND job_id=? AND finished=1", -1, &st, NULL) != SQLITE_OK) {
+        pthread_mutex_unlock(&lock);
+        return -1;
+    }
+
+    sqlite3_bind_int(st, 1, artifact_id);
+    sqlite3_bind_int(st, 2, job_id);
+
+    if(sqlite3_step(st) != SQLITE_ROW) {
+        sqlite3_finalize(st);
+        pthread_mutex_unlock(&lock);
+        return -1;
+    }
+
+    const char *artifact_name = (const char *)sqlite3_column_text(st, 0);
+    *total = (size_t)sqlite3_column_int64(st, 1);
+
+    *name = strdup(artifact_name ? artifact_name : "");
+
+    sqlite3_finalize(st);
+
+    if(!*name) {
+        pthread_mutex_unlock(&lock);
+        return -1;
+    }
+
+    if(begin_headers && begin_headers(ctx, *name, *total) != 0) {
+        free(*name);
+        *name = NULL;
+        pthread_mutex_unlock(&lock);
+        return -1;
+    }
+
+    if(sqlite3_prepare_v2(db, "SELECT data FROM artifact_chunks WHERE artifact_id=? ORDER BY sequence", -1, &st, NULL) != SQLITE_OK) {
+        free(*name);
+        *name = NULL;
+        pthread_mutex_unlock(&lock);
+        return -1;
+    }
+
+    sqlite3_bind_int(st, 1, artifact_id);
+
+    size_t bufsize = COUCH_ARTIFACT_CHUNK;
+    void *buf = malloc(bufsize ? bufsize : 1);
+    if(!buf) {
+        sqlite3_finalize(st);
+        free(*name);
+        *name = NULL;
+        pthread_mutex_unlock(&lock);
+        return -1;
+    }
+
+    while(sqlite3_step(st) == SQLITE_ROW) {
+        const void *chunk = sqlite3_column_blob(st, 0);
+        int n = sqlite3_column_bytes(st, 0);
+        if(n <= 0 || !chunk) continue;
+        if(cb) cb(ctx, chunk, (size_t)n);
+    }
+
+    sqlite3_finalize(st);
+    free(buf);
+    pthread_mutex_unlock(&lock);
+
+    return 0;
+}

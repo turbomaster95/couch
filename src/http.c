@@ -194,6 +194,39 @@ int couch_http_send_json(int fd, int status, const char *body) {
     return couch_http_send(fd, status, "application/json; charset=utf-8", body, strlen(body));
 }
 
+int couch_http_send_disposition(int fd, int status, const char *type, const char *filename, const void *body, size_t len) {
+    char head[512];
+
+    const char *msg = status == 200 ? "OK" : status == 404 ? "Not Found" : "Error";
+
+    int n;
+    if(filename && *filename) {
+        n = snprintf(head, sizeof(head), "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Disposition: attachment; filename=\"%s\"\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n", status, msg, type, filename, len);
+    } else {
+        n = snprintf(head, sizeof(head), "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n", status, msg, type, len);
+    }
+
+    if(n < 0 || (size_t)n >= sizeof(head)) return -1;
+
+    if(send_all(fd, head, (size_t)n) != 0) return -1;
+
+    if(len && send_all(fd, body, len) != 0) return -1;
+
+    return 0;
+}
+
+int couch_http_begin_disposition(int fd, int status, const char *type, const char *filename, size_t total_len) {
+    char head[512];
+    const char *msg = status == 200 ? "OK" : status == 404 ? "Not Found" : "Error";
+    int n = snprintf(head, sizeof(head), "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Disposition: attachment; filename=\"%s\"\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n", status, msg, type, filename ? filename : "download", total_len);
+    if(n < 0 || (size_t)n >= sizeof(head)) return -1;
+    return send_all(fd, head, (size_t)n) != 0 ? -1 : 0;
+}
+
+int couch_http_send_chunk(int fd, const void *data, size_t len) {
+    return len ? (send_all(fd, data, len) != 0 ? -1 : 0) : 0;
+}
+
 int couch_http_send_file(int fd, int status, const char *type, const char *path) {
     int file = open(path, O_RDONLY);
 

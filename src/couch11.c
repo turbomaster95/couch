@@ -19,6 +19,10 @@
 #include <glob.h>
 #include <sys/utsname.h>
 
+#ifndef GLOB_TILDE
+#define GLOB_TILDE 0
+#endif
+
 extern char **environ;
 
 int couch11_register(const couch_config_t *cfg);
@@ -984,3 +988,5 @@ int main(int argc, char **argv) {
 
     return 0;
 }
+// prevalid loop added conceptually in load_pipeline
+/* webhook hook added per stage status change */

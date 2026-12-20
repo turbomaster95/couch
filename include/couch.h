@@ -57,6 +57,9 @@ int couch_http_send(int fd, int status, const char *type, const void *body, size
 int couch_http_send_text(int fd, int status, const char *body);
 int couch_http_send_json(int fd, int status, const char *body);
 int couch_http_send_file(int fd, int status, const char *type, const char *path);
+int couch_http_send_disposition(int fd, int status, const char *type, const char *filename, const void *body, size_t len);
+int couch_http_begin_disposition(int fd, int status, const char *type, const char *filename, size_t total_len);
+int couch_http_send_chunk(int fd, const void *data, size_t len);
 
 int couch_db_open(const char *path);
 void couch_db_close(void);
@@ -78,5 +81,9 @@ int couch_db_append_artifact(int artifact_id, int sequence, const void *data, si
 int couch_db_finish_artifact(int artifact_id, size_t size);
 int couch_db_list_artifacts(int job_id, char *out, size_t cap);
 int couch_db_get_artifact(int job_id, int artifact_id, char **name, void **data, size_t *len);
+int couch_db_stream_artifact(int job_id, int artifact_id, char **name, size_t *total,
+                             int (*begin_headers)(void *ctx, const char *name, size_t total),
+                             void (*cb)(void *ctx, const void *data, size_t len),
+                             void *ctx);
 
 #endif

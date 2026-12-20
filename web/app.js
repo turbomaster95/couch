@@ -198,3 +198,22 @@ if (document.getElementById("jobs")) {
 if (document.getElementById("job")) {
     loadJob();
 }
+
+async function loadPipelineGraph(id) {
+    const container = document.getElementById("pipeline-graph");
+    if (!container) return;
+    try {
+        const data = await getJson(`/api/v1/jobs/${encodeURIComponent(id)}/pipeline`);
+        if (!data.stages || !data.stages.length) {
+            container.innerHTML = '<span class="dim">no pipeline stages</span>';
+            return;
+        }
+        container.innerHTML = data.stages.map(s => `
+            <div class="pipeline-stage" style="border:1px solid #ccc;padding:8px;margin:4px;border-radius:4px;display:inline-block;min-width:120px;background:#f8f8f8;">
+                <b>${escapeHtml(s.name)}</b>
+                ${s.needs ? `<div style="font-size:0.8em;color:#666;">needs: ${escapeHtml(s.needs.join(", "))}</div>` : ""}
+            </div>`).join("");
+    } catch (e) {
+        container.innerHTML = '<span class="dim">pipeline unavailable</span>';
+    }
+}
